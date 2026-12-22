@@ -346,6 +346,7 @@ async function buildGraph(pages, publicRoot) {
           sectionId,
           url: sectionNode.url,
           snippet,
+          text: chunkText || '',
           searchText: [page.title, sectionNode.title, page.summary, trimSnippet(chunkText || snippet, 180)].filter(Boolean).join(' '),
           chunkIndex,
           prevChunkId: previousChunkId,
@@ -488,6 +489,18 @@ async function buildSearchArtifacts(inputPath, outputDir) {
 
   await fs.mkdir(outputDir, { recursive: true });
 
+  // For the comparison of rankers only: the full text of every chunk and the key of its embedding.
+  if (process.env.SEARCH_DUMP) {
+    await fs.writeFile(
+      process.env.SEARCH_DUMP,
+      JSON.stringify({
+        pages: graph.pages,
+        sections: graph.sections,
+        chunks: graph.chunks.map((chunk, i) => ({ id: chunk.id, pageId: chunk.pageId, sectionId: chunk.sectionId, text: chunk.text, key: keys[i] })),
+      })
+    );
+  }
+
   await fs.writeFile(path.join(outputDir, 'search.index.bin'), Buffer.from(index.save()));
   await fs.writeFile(
     path.join(outputDir, 'search.meta.json'),
@@ -495,7 +508,8 @@ async function buildSearchArtifacts(inputPath, outputDir) {
       {
         pages: graph.pages,
         sections: graph.sections,
-        chunks: graph.chunks.map(({ embedText, ...meta }) => meta),
+        // The full text of each passage goes with it: the search by words runs on it.
+        chunks: graph.chunks.map(({ embedText, searchText, ...meta }) => meta),
       },
       null,
       2

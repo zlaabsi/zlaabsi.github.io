@@ -1,3 +1,5 @@
+import { buildIndex, search, needsMeaning, fuse, excerpt, tokenize } from './lexical-search.mjs';
+
 import * as params from '@params';
 
 const root = document.querySelector('[data-semantic-search]');
@@ -46,6 +48,8 @@ if (root) {
     assetPromise: null,
     searchToken: 0,
     semanticEnabled: true,
+    lexical: null,
+    semanticPromise: null,
     ready: false,
   };
 
@@ -236,39 +240,6 @@ if (root) {
     return state.sectionsById.get(chunk.sectionId);
   }
 
-  function buildSectionSnippet(section, preferredChunkIds = []) {
-    const picked = [];
-
-    function addChunk(chunkId) {
-      const chunk = state.chunksById.get(chunkId);
-      if (!chunk) return;
-      if (picked.some((item) => item.id === chunk.id)) return;
-      picked.push(chunk);
-    }
-
-    for (const chunkId of preferredChunkIds) {
-      const chunk = state.chunksById.get(chunkId);
-      if (!chunk) continue;
-      addChunk(chunk.prevChunkId);
-      addChunk(chunk.id);
-      addChunk(chunk.nextChunkId);
-      if (picked.length >= 3) break;
-    }
-
-    if (!picked.length && Array.isArray(section.chunkIds)) {
-      for (const chunkId of section.chunkIds.slice(0, 2)) {
-        addChunk(chunkId);
-      }
-    }
-
-    return trimText(
-      picked
-        .map((chunk) => chunk.snippet)
-        .filter(Boolean)
-        .join(' ... ')
-    );
-  }
-
   function rememberChunk(entry, chunkId, score) {
     if (chunkId === null || chunkId === undefined) return;
     const existing = entry.chunkHits.find((item) => item.chunkId === chunkId);
@@ -377,144 +348,103 @@ if (root) {
       .filter((token) => token.length > 1);
   }
 
-  function rankLexical(query) {
-    const normalized = normalizeText(query);
-    const tokens = tokensForQuery(query);
-    const bySection = new Map();
-
-    for (const chunk of state.chunks) {
-      const section = sectionForChunk(chunk);
-      const page = section ? pageForSection(section) : null;
-      if (!section || !page) continue;
-
-      const sectionTitle = normalizeText(section.title);
-      const title = normalizeText(page.title);
-      const summary = normalizeText(page.summary);
-      const snippet = normalizeText(chunk.snippet);
-      const haystack = normalizeText(chunk.searchText);
-
-      let score = 0;
-      if (normalized && sectionTitle.includes(normalized)) score += 160;
-      if (normalized && title.includes(normalized)) score += 120;
-      if (normalized && summary.includes(normalized)) score += 55;
-      if (normalized && snippet.includes(normalized)) score += 42;
-      if (normalized && haystack.includes(normalized)) score += 24;
-
-      let coverage = 0;
-      for (const token of tokens) {
-        let matched = false;
-        if (sectionTitle.includes(token)) {
-          score += 30;
-          matched = true;
-        }
-        if (title.includes(token)) {
-          score += 18;
-          matched = true;
-        }
-        if (summary.includes(token)) {
-          score += 9;
-          matched = true;
-        }
-        if (snippet.includes(token)) {
-          score += 10;
-          matched = true;
-        }
-        if (haystack.includes(token)) {
-          score += 4;
-          matched = true;
-        }
-        if (matched) coverage += 1;
-      }
-
-      if (coverage) score += coverage * 12;
-      if (tokens.length > 1 && coverage === tokens.length) score += 28;
-      if (!score) continue;
-
-      let entry = bySection.get(section.id);
-      if (!entry) {
-        entry = {
-          page,
-          section,
-          score: 0,
-          chunkHits: [],
-          maxCoverage: 0,
-          hasNormalizedMatch: false,
-        };
-        bySection.set(section.id, entry);
-      }
-
-      const weight = entry.chunkHits.length ? 0.38 : 1;
-      entry.score += score * weight;
-      entry.maxCoverage = Math.max(entry.maxCoverage, coverage);
-      entry.hasNormalizedMatch =
-        entry.hasNormalizedMatch ||
-        (Boolean(normalized) && (
-          sectionTitle.includes(normalized) ||
-          title.includes(normalized) ||
-          summary.includes(normalized) ||
-          snippet.includes(normalized) ||
-          haystack.includes(normalized)
-        ));
-      rememberChunk(entry, chunk.id, score);
+  // Acronyms and their expansions, from the glossaries of the articles.
+  function synonymGroups() {
+    const node = document.getElementById('searchGlossary');
+    if (!node) return [];
+    let data = {};
+    try {
+      data = JSON.parse(node.textContent || '{}') || {};
+    } catch {
+      return [];
     }
-
-    return Array.from(bySection.values())
-      .sort((a, b) => b.score - a.score)
-      .slice(0, params.keywordLimit || 8);
+    const groups = [];
+    for (const terms of Object.values(data)) {
+      for (const term of terms || []) {
+        const phrases = [term.term];
+        for (const pattern of term.patterns || []) {
+          const plain = pattern
+            .replace(/\(\?:[^)]*\)\??/g, '')
+            .replace(/\[- \]/g, ' ')
+            .replace(/\[[^\]]*\]/g, '')
+            .replace(/[?*+\\()|]/g, '')
+            .trim();
+          if (plain && !phrases.some((p) => p.toLowerCase() === plain.toLowerCase())) phrases.push(plain);
+        }
+        if (phrases.length > 1) groups.push(phrases);
+      }
+    }
+    return groups;
   }
 
+  // Search by words: instant, on the full text of every passage, with no model.
+  function rankLexical(query) {
+    return search(state.lexical, query, { limit: 12 }).map((hit) => ({
+      section: state.sectionsById.get(hit.sectionId),
+      page: state.pagesById.get(hit.pageId),
+      coverage: hit.coverage,
+      sectionId: hit.sectionId,
+      chunkId: hit.hits[0].doc.id,
+    }));
+  }
+
+  // The text of the site, and the index of its words. Enough to answer.
   async function loadAssets() {
     if (state.assetPromise) return state.assetPromise;
 
     state.assetPromise = (async () => {
-      setStatus('Loading semantic index...', 'loading');
-
-      const [version, meta, bytes] = await Promise.all([
+      setStatus('Loading the index...', 'loading');
+      const [version, meta] = await Promise.all([
         fetch(params.semanticVersionUrl).then((response) => response.json()),
         fetch(params.semanticMetaUrl).then((response) => response.json()),
-        fetch(params.semanticIndexUrl).then((response) => response.arrayBuffer()),
       ]);
-
-      const runtime = await loadTurboQuantRuntime();
-      const quantizer = await runtime.createQuantizer({ dim: version.dim, bits: version.bits });
-      const index = runtime.Index.load(new Uint8Array(bytes), quantizer);
-
       state.version = version;
       ingestGraph(meta);
-      state.quantizer = quantizer;
-      state.index = index;
+      state.lexical = buildIndex(
+        state.chunks.map((chunk) => {
+          const section = sectionForChunk(chunk);
+          const page = section ? pageForSection(section) : null;
+          return {
+            id: chunk.id,
+            sectionId: chunk.sectionId,
+            pageId: chunk.pageId,
+            text: chunk.text || chunk.snippet || '',
+            sectionTitle: stripLatex(section?.title || ''),
+            pageTitle: page?.title || '',
+          };
+        }),
+        synonymGroups()
+      );
       state.ready = true;
-
-      const stats = version.sections
-        ? `${version.pages} pages · ${version.sections} sections · ${version.chunks} chunks · ${version.bits}-bit · ${version.dtype || 'fp32'} · ${version.model}`
-        : `${version.pages} pages · ${version.chunks} chunks · ${version.bits}-bit · ${version.dtype || 'fp32'} · ${version.model}`;
-
-      setStats(stats);
-      setStatus('Semantic index ready. Results can jump to precise sections.', 'ready');
-      scheduleEmbedderWarmup();
-
+      setStatus('Ready.', 'ready');
       return state;
     })().catch((error) => {
-      state.semanticEnabled = false;
-      setStatus('Semantic index failed to load. Keyword fallback only.', 'error');
+      setStatus('The search index failed to load.', 'error');
       throw error;
     });
 
     return state.assetPromise;
   }
 
-  function scheduleEmbedderWarmup() {
-    if (!state.semanticEnabled || state.embedder || state.embedderPromise) return;
+  // The embeddings of the passages. Fetched only when a query calls for a search by meaning.
+  async function loadSemanticIndex() {
+    if (state.semanticPromise) return state.semanticPromise;
 
-    const warm = () => {
-      loadEmbedder({ announce: false }).catch(() => {});
-    };
+    state.semanticPromise = (async () => {
+      const [bytes, runtime] = await Promise.all([
+        fetch(params.semanticIndexUrl).then((response) => response.arrayBuffer()),
+        loadTurboQuantRuntime(),
+      ]);
+      const quantizer = await runtime.createQuantizer({ dim: state.version.dim, bits: state.version.bits });
+      state.quantizer = quantizer;
+      state.index = runtime.Index.load(new Uint8Array(bytes), quantizer);
+      return state.index;
+    })().catch((error) => {
+      state.semanticEnabled = false;
+      throw error;
+    });
 
-    if ('requestIdleCallback' in window) {
-      window.requestIdleCallback(warm, { timeout: 1800 });
-    } else {
-      window.setTimeout(warm, 1200);
-    }
+    return state.semanticPromise;
   }
 
   async function loadEmbedder(options = {}) {
@@ -555,62 +485,11 @@ if (root) {
     return state.embedderPromise;
   }
 
-  function mergeResults(lexical, semantic) {
-    const merged = new Map();
-
-    function ensure(entry) {
-      const key = entry.section.id;
-      if (!merged.has(key)) {
-        merged.set(key, {
-          page: entry.page,
-          section: entry.section,
-          title: entry.page.title,
-          url: entry.section.url,
-          canonicalUrl: entry.page.url,
-          sectionTitle: entry.section.title || '',
-          kind: entry.page.kind,
-          summary: entry.page.summary,
-          reasons: new Set(),
-          score: 0,
-          chunkHits: [],
-        });
-      }
-      return merged.get(key);
-    }
-
-    lexical.forEach((entry, rank) => {
-      const target = ensure(entry);
-      target.score += Math.min(5.25, entry.score / 36) + 0.85 / (rank + 1);
-      target.reasons.add('exact');
-      entry.chunkHits.forEach((hit) => rememberChunk(target, hit.chunkId, hit.score));
-    });
-
-    semantic.forEach((entry, rank) => {
-      const target = ensure(entry);
-      target.score += entry.score + 0.35 / (rank + 1);
-      target.reasons.add('semantic');
-      entry.chunkHits.forEach((hit) => rememberChunk(target, hit.chunkId, hit.score));
-    });
-
-    return Array.from(merged.values())
-      .sort((a, b) => b.score - a.score)
-      .slice(0, params.resultLimit || 8)
-      .map((result) => ({
-        title: result.title,
-        url: result.url,
-        canonicalUrl: result.canonicalUrl,
-        sectionTitle: result.sectionTitle,
-        kind: result.kind,
-        summary: result.summary,
-        snippet: buildSectionSnippet(result.section, result.chunkHits.map((hit) => hit.chunkId)),
-        reasons: Array.from(result.reasons),
-      }));
-  }
-
   async function rankSemantic(query, token) {
-    if (!state.semanticEnabled || !state.index) return [];
+    if (!state.semanticEnabled) return [];
 
-    const embedder = await loadEmbedder();
+    await loadSemanticIndex();
+    const embedder = await loadEmbedder({ announce: false });
     if (token !== state.searchToken) return [];
 
     const inputs = embedder.tokenizer(
@@ -664,84 +543,23 @@ if (root) {
     window.history.replaceState({}, '', url);
   }
 
-  function renderableSectionResult(entry, reasons = ['exact']) {
+  // A section to show, with the stretch of its best passage that holds the words of the query.
+  function renderable(section, chunkId, query) {
+    const page = pageForSection(section);
+    const chunk = state.chunksById.get(chunkId) || state.chunksById.get((section.chunkIds || [])[0]);
     return {
-      title: entry.page.title,
-      url: entry.section.url,
-      canonicalUrl: entry.page.url,
-      sectionTitle: entry.section.title || '',
-      kind: entry.page.kind,
-      summary: entry.page.summary,
-      snippet: buildSectionSnippet(entry.section, entry.chunkHits.map((hit) => hit.chunkId)),
-      reasons,
+      title: page.title,
+      url: section.url,
+      canonicalUrl: page.url,
+      sectionTitle: section.title || '',
+      kind: page.kind,
+      summary: page.summary,
+      snippet: excerpt(chunk?.text || chunk?.snippet || page.summary || '', tokenize(query)),
     };
   }
 
-  function pruneLexicalResults(query, lexical) {
-    if (!lexical.length) return lexical;
-
-    const tokenCount = tokensForQuery(query).length;
-    if (tokenCount <= 1) return lexical;
-
-    const topScore = lexical[0]?.score || 0;
-    const requiredCoverage = tokenCount === 2 ? 2 : Math.max(2, Math.ceil(tokenCount * 0.67));
-
-    const filtered = lexical.filter((entry) => {
-      const scoreRatio = topScore ? entry.score / topScore : 1;
-      return (
-        entry.hasNormalizedMatch ||
-        entry.maxCoverage >= requiredCoverage ||
-        scoreRatio >= 0.45
-      );
-    });
-
-    return filtered.length ? filtered : lexical.slice(0, Math.min(3, lexical.length));
-  }
-
-  function classifyQuery(query, lexical) {
-    const top = lexical[0] || null;
-    const tokenCount = tokensForQuery(query).length;
-    const topLexicalScore = top?.score || 0;
-    const secondLexicalScore = lexical[1]?.score || 0;
-    const topScoreGap = secondLexicalScore ? topLexicalScore / secondLexicalScore : Number.POSITIVE_INFINITY;
-    const topHasFullCoverage = Boolean(top) && tokenCount > 0 && top.maxCoverage >= tokenCount;
-    const exactDominant =
-      Boolean(top) &&
-      top.hasNormalizedMatch &&
-      (
-        (tokenCount <= 1 && topLexicalScore >= 180 && topScoreGap >= 1.35) ||
-        (tokenCount === 2 && topHasFullCoverage && topLexicalScore >= 240 && topScoreGap >= 1.4) ||
-        (tokenCount >= 3 && topHasFullCoverage && topLexicalScore >= 320 && topScoreGap >= 1.5)
-      );
-
-    return {
-      tokenCount,
-      topLexicalScore,
-      topScoreGap,
-      topHasFullCoverage,
-      exactDominant,
-    };
-  }
-
-  function filterSemanticResults(query, lexical, semantic) {
-    if (!lexical.length) return semantic;
-
-    const queryMode = classifyQuery(query, lexical);
-    if (queryMode.exactDominant) return [];
-
-    const allowedPageIds = new Set(lexical.map((entry) => entry.page.id));
-    const topSemanticScore = semantic[0]?.score || 0;
-
-    return semantic.filter((entry, index) => {
-      const scoreRatio = topSemanticScore ? entry.score / topSemanticScore : 1;
-      return (
-        allowedPageIds.has(entry.page.id) ||
-        index < 3 ||
-        scoreRatio >= 0.72
-      );
-    });
-  }
-
+  // Words first, at once. Meaning on top, without being asked, when the query
+  // reads as a description rather than as the words to find.
   async function executeSearch(query) {
     const trimmed = query.trim();
     const token = ++state.searchToken;
@@ -750,7 +568,6 @@ if (root) {
 
     if (!trimmed) {
       renderEmpty('Type a concept, a topic, or a paper idea.');
-      setStatus(state.ready ? 'Semantic index ready. Published pages only.' : 'Loading semantic index...', state.ready ? 'ready' : 'loading');
       return;
     }
 
@@ -758,61 +575,39 @@ if (root) {
     if (token !== state.searchToken) return;
 
     const lexical = rankLexical(trimmed);
-    const lexicalPool = pruneLexicalResults(trimmed, lexical);
-    const queryMode = classifyQuery(trimmed, lexical);
-    const shortQuery = normalizeText(trimmed).length < 3;
+    const show = (ids, chunkOf) => {
+      const results = ids
+        .map((id) => state.sectionsById.get(id))
+        .filter(Boolean)
+        .map((section) => renderable(section, chunkOf.get(section.id), trimmed));
+      renderResults(results, trimmed);
+    };
+    const lexicalChunks = new Map(lexical.map((hit) => [hit.sectionId, hit.chunkId]));
 
-    if (shortQuery || !state.semanticEnabled) {
-      renderResults(
-        lexicalPool.map((entry) => renderableSectionResult(entry)),
-        trimmed
-      );
-      setStatus(shortQuery ? 'Short query: exact match only.' : 'Keyword fallback only.', shortQuery ? 'ready' : 'error');
+    if (lexical.length) show(lexical.slice(0, params.resultLimit || 8).map((hit) => hit.sectionId), lexicalChunks);
+    else renderEmpty(`Searching for "${trimmed}"...`);
+
+    if (!state.semanticEnabled || !needsMeaning(state.lexical, trimmed, lexical)) {
+      if (!lexical.length) renderEmpty(`No result for "${trimmed}".`);
+      setStatus('Ready.', 'ready');
       return;
     }
 
-    if (lexical.length) {
-      renderResults(
-        lexicalPool.map((entry) => renderableSectionResult(entry)),
-        trimmed
-      );
-    } else {
-      renderEmpty(`Searching for "${trimmed}"...`);
-    }
-
-    if (queryMode.exactDominant) {
-      scheduleEmbedderWarmup();
-      setStatus('Strong exact matches found. Semantic expansion skipped for this query.', 'ready');
-      return;
-    }
-
-    setStatus('Running semantic search locally in your browser...', 'loading');
-
+    setStatus('Also searching by meaning...', 'loading');
     try {
-      const semanticRaw = await rankSemantic(trimmed, token);
+      const semantic = await rankSemantic(trimmed, token);
       if (token !== state.searchToken) return;
-
-      const semantic = filterSemanticResults(trimmed, lexicalPool, semanticRaw);
-
-      const merged = mergeResults(lexicalPool, semantic);
-      renderResults(merged, trimmed);
-      setStatus(
-        semantic.length
-          ? `Showing ${merged.length} local result(s). Published pages only.`
-          : 'Showing exact-match results only. Semantic expansion found no aligned sections.',
-        'ready'
-      );
+      const chunkOf = new Map(semantic.map((entry) => [entry.section.id, entry.chunkHits[0]?.chunkId]));
+      for (const [id, chunkId] of lexicalChunks) chunkOf.set(id, chunkId); // a passage with the words is the better one to show
+      const ids = fuse([lexical.map((hit) => hit.sectionId), semantic.map((entry) => entry.section.id)], params.resultLimit || 8);
+      if (ids.length) show(ids, chunkOf);
+      else renderEmpty(`No result for "${trimmed}".`);
+      setStatus('Ready.', 'ready');
     } catch (error) {
       if (token !== state.searchToken) return;
-      if (lexical.length) {
-        renderResults(
-          lexicalPool.map((entry) => renderableSectionResult(entry)),
-          trimmed
-        );
-      } else {
-        renderEmpty(`No result for "${trimmed}".`);
-      }
-      setStatus('Semantic model unavailable for this query. Showing exact matches only.', 'error');
+      // The model could not be loaded: the results by words stay.
+      if (!lexical.length) renderEmpty(`No result for "${trimmed}".`);
+      setStatus('Ready.', 'ready');
       console.error(error);
     }
   }

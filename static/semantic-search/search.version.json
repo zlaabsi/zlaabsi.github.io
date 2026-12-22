@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-04-10T03:45:46.290Z",
-  "pages": 5,
-  "sections": 84,
-  "chunks": 157,
+  "generatedAt": "2026-12-22T20:34:04.109Z",
+  "pages": 10,
+  "sections": 134,
+  "chunks": 294,
   "model": "onnx-community/embeddinggemma-300m-ONNX",
   "dtype": "q4",
   "modelFileName": "model_no_gather",

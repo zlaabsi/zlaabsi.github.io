@@ -37,10 +37,10 @@
     </label>
   </form>
 
-  <p class="semantic-search-note">Finds passages by meaning as well as by exact words. Everything runs in your browser.</p>
+  <p class="semantic-search-note">Finds passages by their words, and by meaning when a query describes rather than names. Everything runs in your browser.</p>
 
   <div class="semantic-search-toolbar">
-    <div id="semanticSearchStatus" class="semantic-search-status" data-tone="loading">Loading semantic index...</div>
+    <div id="semanticSearchStatus" class="semantic-search-status" data-tone="loading">Loading the index...</div>
     <div id="semanticSearchStats" class="semantic-search-stats"></div>
   </div>
 
@@ -48,6 +48,8 @@
   <ul id="semanticSearchResults" class="semantic-search-results" aria-live="polite"></ul>
 </section>
 
+{{- /* The glossaries of the articles: acronyms and their expansions, for the search by words. */ -}}
+<script type="application/json" id="searchGlossary">{{ site.Data.glossary | jsonify | safeJS }}</script>
 <script defer crossorigin="anonymous" src="{{ $search.RelPermalink }}" integrity="{{ $search.Data.Integrity }}"></script>
 
 {{- end }}{{/* end main */}}

@@ -1,0 +1,207 @@
+# Glossary of "Inside Mistral 5". One list, used three times by the glossary
+# shortcode and static/glossary/glossary.js: the dotted terms in the text, the
+# "Terms on screen" column in the left margin, and the Glossary section.
+# A term is marked at its first occurrence in each numbered section; with
+# `once: true`, at its first occurrence in the article only.
+- id: residual-stream
+  term: Residual stream
+  patterns: ["residual streams?"]
+  text: "The vector each token carries up the model. Every sublayer reads it and adds its output back to it. Mistral 5 keeps three of them per token instead of one."
+- id: sublayer
+  term: Sublayer
+  patterns: ["sublayers?"]
+  text: "One mixer or one feed-forward part. A block is a mixer followed, in most cases, by a feed-forward part: Flash has 92 sublayers in 52 blocks."
+  once: true
+- id: mixer
+  term: Mixer
+  patterns: ["mixers?"]
+  text: "The part of a block that moves information between token positions. Mistral 5 has two kinds: Gated DeltaProduct and sparse attention."
+- id: feed-forward
+  term: Feed-forward
+  patterns: ["feed-forward"]
+  text: "The part of a block applied to each token position on its own, after the mixer. Here it is a mixture of experts, a dense layer, or absent."
+  once: true
+- id: gate
+  term: Gate
+  patterns: ["read gates?", "write gates?", "gates?"]
+  text: "A learned number that scales what a sublayer reads from a stream (between 0 and 1) or writes to it (between 0 and 2). It is a parameter: the same for every token of every prompt."
+- id: retention
+  term: Retention
+  patterns: ["retentions?"]
+  text: "The factor, between 0.9 and 1, by which a stream is multiplied just before a sublayer writes to it. Below 1, what the stream held fades a little at each write."
+- id: rmsnorm
+  term: RMSNorm
+  patterns: ["RMSNorm"]
+  text: "A normalisation that divides a vector by the root mean square of its entries, then applies a learned scale per entry."
+  once: true
+- id: gdp
+  term: Gated DeltaProduct
+  patterns: ["Gated DeltaProduct", "GDP"]
+  text: "The recurrent mixer of Mistral 5. Each head keeps a matrix of fixed size as memory, shrinks it by a decay, and writes to it three times per token with the delta rule."
+- id: gdn
+  term: Gated DeltaNet
+  patterns: ["Gated DeltaNet"]
+  text: "The older layer of the same family, used in Qwen3-Next: one delta-rule write per token instead of three."
+- id: delta-rule
+  term: Delta rule
+  patterns: ["delta[- ]rules?"]
+  text: "A way to write a key and a value into a matrix memory: first remove what the memory already returns for that key, then add the new value. One gradient step on the read-back error."
+- id: associative-memory
+  term: Associative memory
+  patterns: ["associative memory"]
+  text: "A memory addressed by content: it stores pairs, and presenting a key returns the value stored with it. Here a matrix S such that S times the key gives the value."
+  once: true
+- id: decay
+  term: Decay
+  patterns: ["decays?"]
+  text: "The factor between 0 and 1 that multiplies a head's whole memory before each token's writes. It depends on the input and has a resting value per head."
+- id: half-life
+  term: Half-life
+  patterns: ["half-li(?:fe|ves)"]
+  text: "The number of tokens after which a head's memory has shrunk to half, at its resting decay. A measure of how far back the head remembers by default."
+- id: rank-one
+  term: Rank-one
+  patterns: ["rank-one"]
+  text: "Said of a matrix that is the product of one column by one row. Each delta-rule write changes the memory by a matrix of this kind."
+  once: true
+- id: eigenvalue
+  term: Eigenvalue
+  patterns: ["eigenvalues?"]
+  text: "A factor by which a matrix stretches one of its special directions. Real positive eigenvalues mean pure stretching or shrinking; a complex pair means the matrix turns a plane."
+- id: positive-definite
+  term: Positive definite
+  patterns: ["positive definite"]
+  text: "Said of a symmetric matrix that stretches or shrinks every direction without reversing any: all its eigenvalues are real and positive."
+- id: reflection
+  term: Reflection
+  patterns: ["reflections?"]
+  text: "A transformation that reverses one direction and leaves the others alone. A delta-rule factor is one when its step size is 2. Two reflections make a rotation."
+- id: step-size
+  term: Step size
+  patterns: ["step sizes?"]
+  text: "The number beta that sets how far one delta-rule write moves the memory towards storing its pair. A sigmoid keeps it under 1 in Mistral 5."
+- id: convolution
+  term: Causal convolution
+  patterns: ["causal depthwise convolution", "causal convolution", "convolutions?"]
+  text: "A small filter that mixes each token's vector with those of the few tokens before it, never those after. Here it spans four tokens and is applied channel by channel."
+- id: silu
+  term: SiLU
+  patterns: ["SiLU"]
+  text: "A smooth activation, x times the sigmoid of x: near zero for negative inputs, near x for large positive ones."
+  once: true
+- id: sigmoid
+  term: Sigmoid
+  patterns: ["sigmoid"]
+  text: "The function that squeezes any number into the interval from 0 to 1, written sigma in the formulas."
+  once: true
+- id: mqa
+  term: Multi-query attention
+  patterns: ["[Mm]ulti-query attention", "MQA"]
+  text: "Attention in which all query heads share a single key head and a single value head, so each cached token stores one key and one value whatever the number of heads."
+- id: sparse-attention
+  term: Sparse attention
+  patterns: ["sparse attention", "sparse multi-query attention"]
+  text: "Attention that reads only a selected subset of the past tokens: here the 2,048 that an indexer scores highest for the current query."
+- id: indexer
+  term: Indexer
+  patterns: ["indexers?"]
+  text: "A small attention of its own, 8 heads of 128 dimensions in Flash, that scores every cached token for the current query. The best 2,048 are the ones the real heads may read."
+- id: kv-cache
+  term: KV cache
+  patterns: ["KV cache", "attention cache", "cache"]
+  text: "What an attention layer keeps for every past token so as not to recompute it: its key and its value. It grows with the length of the context."
+- id: kv-head
+  term: KV head
+  patterns: ["KV heads?"]
+  text: "A set of key and value projections. Standard attention has one per query head or per group of heads; multi-query attention has a single one."
+- id: fp8
+  term: FP8
+  patterns: ["FP8", "8-bit floats"]
+  text: "A floating-point number stored in 8 bits. Coarse, so a scale factor is kept for each block of 128 values."
+- id: bf16
+  term: BF16
+  patterns: ["BF16"]
+  text: "A floating-point number stored in 16 bits, the usual precision for the weights and activations of large models at inference."
+  once: true
+- id: moe
+  term: Mixture of experts
+  patterns: ["mixture[- ]of[- ]experts", "MoE"]
+  text: "A feed-forward part split into many small networks, the experts. A router sends each token to a few of them, so one token reads only a fraction of the stored weights."
+- id: latent-moe
+  term: Latent MoE
+  patterns: ["latent mixture of experts", "latent MoE"]
+  text: "A mixture of experts whose experts work in a narrower space than the model: the input is projected down, the experts run there, and the result is projected back up."
+- id: routed-experts
+  term: Routed experts
+  patterns: ["routed experts?"]
+  text: "The 512 experts among which the router chooses. One token uses ten of them in each block."
+- id: shared-expert
+  term: Shared expert
+  patterns: ["shared experts?"]
+  text: "A feed-forward layer at full width that every token goes through, next to the routed experts. Its output is added to theirs."
+- id: router
+  term: Router
+  patterns: ["routers?"]
+  text: "A linear layer with one output per expert. Its scores decide which ten experts a token uses and with what weights."
+- id: logit
+  term: Logit
+  patterns: ["logits?"]
+  text: "A raw score before it is turned into a probability or a weight. The router produces one per expert; the model's last layer one per vocabulary entry."
+  once: true
+- id: bias
+  term: Load-balancing bias
+  patterns: ["load-balancing bias", "bias(?:es)?"]
+  text: "A learned number per expert, added to its score when the ten are chosen. It keeps a few popular experts from taking all the tokens, and plays no part in the weights."
+- id: shortcut
+  term: Shortcut
+  patterns: ["shortcut"]
+  text: "Mistral 5's wiring of the routed experts: they read the streams as they were at the start of the block, not after the mixer, so they can run beside it."
+- id: relu2
+  term: Clamped squared ReLU
+  patterns: ["clamped squared ReLU", "squared ReLU"]
+  text: "The activation of every feed-forward path: zero for negative inputs, the square of the input for small positive ones, and capped at 256 by a tanh for large ones."
+- id: nope
+  term: No positional encoding
+  patterns: ["positional encoding"]
+  text: "Most models add information about each token's position to its vector. Mistral 5 adds none; order has to come from the layers that process tokens in sequence."
+  once: true
+- id: context
+  term: Context
+  patterns: ["context window", "context"]
+  text: "The sequence of tokens the model can take into account at once. Up to 1,048,576 positions here."
+  once: true
+- id: token
+  term: Token
+  patterns: ["tokens?"]
+  text: "The unit of text a model reads and writes: a word, a piece of a word or a symbol. The vocabulary has 262,144 of them."
+  once: true
+- id: read-per-token
+  term: Read per token
+  patterns: ["read per token"]
+  text: "The parameters actually used to process one token, also called active parameters. In a mixture of experts it is far below what is stored: ten experts of 512 in each block."
+  once: true
+- id: checkpoint
+  term: Checkpoint
+  patterns: ["checkpoints?"]
+  text: "The published file set that holds a model's weights. Every measurement in this post is read from the two released ones."
+  once: true
+- id: safetensors
+  term: safetensors
+  patterns: ["safetensors"]
+  text: "The file format of the weights. Each file starts with a header that lists every tensor with its shape, which is enough to count parameters without downloading the weights."
+  once: true
+- id: mtp
+  term: Multi-token prediction
+  patterns: ["multi-token-prediction head", "multi-token prediction", "draft head"]
+  text: "An extra head that proposes several next tokens at once, which the main model then checks. It speeds up generation and is not part of the decoder studied here."
+  once: true
+- id: recurrent
+  term: Recurrent
+  patterns: ["recurrent"]
+  text: "Said of a layer that keeps a state of fixed size and updates it token after token, instead of looking back at all the past tokens."
+  once: true
+- id: quantised
+  term: Quantised
+  patterns: ["quantised", "4 bits per weight", "4-bit"]
+  text: "Stored with fewer bits per number than it was trained with: 4 bits for the routed experts, 8 for the attention cache."
+  once: true

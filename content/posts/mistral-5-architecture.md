@@ -239,6 +239,10 @@ Two cautions come with this figure. It shows one composite index on one date, ta
 
 Both models are previews. If a report appears, the first thing I would look for is the ablation behind the three streams: what a single stream of three times the width would have cost, and what it would have lost.
 
+## Glossary
+
+{{< glossary "mistral5" >}}
+
 [^gdn]: Songlin Yang, Jan Kautz and Ali Hatamizadeh, *Gated Delta Networks: Improving Mamba2 with Delta Rule*, [arXiv:2412.06464](https://arxiv.org/abs/2412.06464).
 [^dp]: Julien Siems and co-authors, *DeltaProduct: Improving State-Tracking in Linear RNNs via Householder Products*, [arXiv:2502.10297](https://arxiv.org/abs/2502.10297).
 [^mqa]: Noam Shazeer, *Fast Transformer Decoding: One Write-Head is All You Need*, [arXiv:1911.02150](https://arxiv.org/abs/1911.02150).

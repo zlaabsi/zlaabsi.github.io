@@ -1,0 +1,20 @@
+{{- /* Glossary of an article, from data/glossary/<name>.yaml.
+       Usage, at the end of the post, under a "## Glossary" heading:
+         {{< glossary "mistral5" >}}
+       Renders the folded list of definitions. static/glossary/glossary.js then
+       marks the terms in the prose (dotted underline, definition on hover, focus
+       or tap) and, on a wide screen, lists the definitions of the terms currently
+       on screen in the left margin. Bump $v with every change to the script or
+       the stylesheet. */ -}}
+{{- $v := "20261222c" -}}
+{{- $name := .Get 0 -}}
+{{- $terms := index site.Data.glossary $name -}}
+{{- if not $terms }}{{ errorf "glossary: no data/glossary/%s.yaml (%s)" $name .Position }}{{ end -}}
+<link rel="stylesheet" href="{{ "glossary/glossary.css" | relURL }}?v={{ $v }}">
+<details class="gl-fold" id="glossary-fold"><summary><span class="details">Show the {{ len $terms }} terms</span></summary>
+<dl class="gl-list" id="glossary-list">
+{{- range sort $terms "term" }}
+<dt id="gl-{{ .id }}" data-patterns="{{ .patterns | jsonify }}" data-once="{{ if .once }}1{{ else }}0{{ end }}">{{ .term }}</dt><dd>{{ .text }}</dd>
+{{- end }}
+</dl></details>
+<script defer src="{{ "glossary/glossary.js" | relURL }}?v={{ $v }}"></script>

@@ -60,8 +60,28 @@ jobs:
             --minify \
             --baseURL "${{ steps.pages.outputs.base_url }}/"
 
+      # Embeddings of unchanged text and the embedding model itself are kept
+      # between deploys, so this step only runs the model on what changed.
+      - name: Restore semantic search cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/semantic-search
+          key: semantic-search-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+          restore-keys: |
+            semantic-search-${{ hashFiles('package-lock.json') }}-
+
+      # A failure here must not hold a publication back: the site then ships
+      # with the search index that is already online, and the run says so.
       - name: Build semantic search artifacts
-        run: npm run build:semantic-search -- public/index.json public/semantic-search
+        timeout-minutes: 20
+        run: |
+          if ! npm run build:semantic-search -- public/index.json public/semantic-search; then
+            echo "::warning title=Semantic search::The index could not be rebuilt. Publishing with the index currently online; new pages are not searchable until the next successful build."
+            rm -rf public/semantic-search && mkdir -p public/semantic-search
+            for f in search.index.bin search.meta.json search.version.json; do
+              curl -fsSL --retry 3 -o "public/semantic-search/$f" "${{ steps.pages.outputs.base_url }}/semantic-search/$f"
+            done
+          fi
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

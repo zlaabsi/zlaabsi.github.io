@@ -109,3 +109,6 @@ $RECYCLE.BIN/
 
 # Windows shortcuts
 *.lnk
+
+# Semantic search: cached embeddings and model
+.cache/

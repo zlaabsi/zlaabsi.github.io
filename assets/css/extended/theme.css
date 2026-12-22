@@ -834,55 +834,6 @@ blockquote {
   color: var(--secondary);
 }
 
-.semantic-search-results {
-  margin-top: 1.25rem;
-}
-
-.semantic-search-result {
-  position: relative;
-  overflow: hidden;
-}
-
-.semantic-search-result__context {
-  margin-bottom: 0.28rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--secondary);
-}
-
-.semantic-search-result__title {
-  display: inline-block;
-  max-width: calc(100% - 0.5rem);
-}
-
-.semantic-search-result__badges {
-  display: inline-flex;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  margin-left: 0.75rem;
-  vertical-align: middle;
-}
-
-.semantic-search-result__badge {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  padding: 0.12rem 0.5rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--primary);
-  background: color-mix(in srgb, var(--border) 60%, transparent);
-}
-
-.semantic-search-result__badge--kind {
-  color: var(--primary);
-  background: color-mix(in srgb, var(--border) 40%, transparent);
-}
-
 @media (max-width: 680px) {
   .semantic-search-form {
     grid-template-columns: 1fr;
@@ -890,10 +841,5 @@ blockquote {
 
   .semantic-search-submit {
     width: 100%;
-  }
-
-  .semantic-search-result__badges {
-    display: flex;
-    margin: 0.55rem 0 0;
   }
 }

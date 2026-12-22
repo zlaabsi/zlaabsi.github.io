@@ -1,0 +1,14 @@
+{{- /* Interactive figure of the Mistral 5 article.
+       Usage: {{< m5 fig="stack" id="fig-stack" caption="..." >}}
+       Same frame, stylesheet and toolkit as the Olala figures (static/olala);
+       the figure modules and their measured data are in static/mistral5.
+       Bump $v with every change to a figure module: index.js passes it on. */ -}}
+{{- $v := "20261222b" -}}
+<link rel="stylesheet" href="{{ "olala/olala.css" | relURL }}?v=20261123g">
+<link rel="stylesheet" href="{{ "mistral5/m5.css" | relURL }}?v={{ $v }}">
+<script type="module" src="{{ "mistral5/js/index.js" | relURL }}?v={{ $v }}"></script>
+<figure class="ol-fig m5-fig" data-m5="{{ .Get "fig" }}"{{ with .Get "id" }} id="{{ . }}"{{ end }}>
+  <div class="ol-stage is-loading"></div>
+  {{ with .Get "caption" }}<figcaption>{{ . | markdownify }}</figcaption>{{ end }}
+  <noscript><p>This figure is interactive and needs JavaScript. The surrounding text describes what it shows.</p></noscript>
+</figure>

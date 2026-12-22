@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
@@ -18,6 +19,12 @@ const OVERLAP_SENTENCES = 1;
 const BATCH_SIZE = 8;
 const QUERY_PREFIX = 'task: search result | query: ';
 const DOCUMENT_PREFIX = 'title: ';
+// Embeddings are kept between builds, keyed by the text embedded and the model
+// that embedded it, so a build only runs the model on chunks that changed. The
+// downloaded model lives in the same directory. CI restores it with actions/cache.
+const CACHE_DIR = process.env.SEMANTIC_SEARCH_CACHE || '.cache/semantic-search';
+const CACHE_FILE = 'embeddings.json';
+const MODEL_KEY = [MODEL_ID, MODEL_DTYPE, MODEL_FILE_NAME, TRANSFORMERS_VERSION, EMBEDDING_DIM].join('|');
 
 const HTML_ENTITIES = new Map([
   ['&amp;', '&'],
@@ -375,6 +382,7 @@ function tensorToRows(tensor) {
 
 async function loadEmbeddingGemma() {
   env.allowLocalModels = false;
+  env.cacheDir = path.join(CACHE_DIR, 'model');
 
   const tokenizer = await AutoTokenizer.from_pretrained(MODEL_ID);
   const model = await AutoModel.from_pretrained(MODEL_ID, {
@@ -389,6 +397,35 @@ async function embedTexts(texts, embedder) {
   const inputs = embedder.tokenizer(texts, { padding: true, truncation: true });
   const { sentence_embedding } = await embedder.model(inputs);
   return tensorToRows(sentence_embedding);
+}
+
+function chunkKey(text) {
+  return crypto.createHash('sha256').update(`${MODEL_KEY}\n${text}`).digest('hex');
+}
+
+async function readEmbeddingCache() {
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(CACHE_DIR, CACHE_FILE), 'utf8'));
+    if (raw.model !== MODEL_KEY) return new Map();
+    return new Map(Object.entries(raw.rows));
+  } catch {
+    return new Map(); // no cache yet, or an unreadable one: embed everything
+  }
+}
+
+// Only the rows this build used are written back, so the cache never grows past the site.
+async function writeEmbeddingCache(keys, embeddings) {
+  const rows = {};
+  keys.forEach((key, i) => {
+    rows[key] = Buffer.from(new Float32Array(embeddings[i]).buffer).toString('base64');
+  });
+  await fs.mkdir(CACHE_DIR, { recursive: true });
+  await fs.writeFile(path.join(CACHE_DIR, CACHE_FILE), JSON.stringify({ model: MODEL_KEY, rows }));
+}
+
+function decodeRow(encoded) {
+  const bytes = Buffer.from(encoded, 'base64');
+  return Array.from(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4));
 }
 
 function parseArgs() {
@@ -421,16 +458,28 @@ async function buildSearchArtifacts(inputPath, outputDir) {
     throw new Error(`No semantic chunks produced from ${inputPath}`);
   }
 
-  console.log(`Embedding ${graph.chunks.length} chunks from ${pages.length} published pages...`);
+  const keys = graph.chunks.map((chunk) => chunkKey(chunk.embedText));
+  const cache = await readEmbeddingCache();
+  const embeddings = keys.map((key) => (cache.has(key) ? decodeRow(cache.get(key)) : null));
+  // Shortest first: a batch is padded to its longest text, so mixing lengths wastes most of the work.
+  const missing = embeddings
+    .map((row, i) => (row ? -1 : i))
+    .filter((i) => i >= 0)
+    .sort((a, b) => graph.chunks[a].embedText.length - graph.chunks[b].embedText.length);
 
-  const embedder = await loadEmbeddingGemma();
-  const embeddings = [];
+  console.log(`${graph.chunks.length} chunks from ${pages.length} published pages: ${graph.chunks.length - missing.length} from the cache, ${missing.length} to embed.`);
 
-  for (let offset = 0; offset < graph.chunks.length; offset += BATCH_SIZE) {
-    const batch = graph.chunks.slice(offset, offset + BATCH_SIZE);
-    const batchRows = await embedTexts(batch.map((chunk) => chunk.embedText), embedder);
-    embeddings.push(...batchRows);
-    console.log(`Embedded ${Math.min(offset + batch.length, graph.chunks.length)}/${graph.chunks.length}`);
+  if (missing.length) {
+    const embedder = await loadEmbeddingGemma();
+    for (let offset = 0; offset < missing.length; offset += BATCH_SIZE) {
+      const batch = missing.slice(offset, offset + BATCH_SIZE);
+      const batchRows = await embedTexts(batch.map((i) => graph.chunks[i].embedText), embedder);
+      batch.forEach((i, k) => {
+        embeddings[i] = batchRows[k];
+      });
+      console.log(`Embedded ${Math.min(offset + batch.length, missing.length)}/${missing.length}`);
+    }
+    await writeEmbeddingCache(keys, embeddings);
   }
 
   const quantizer = await createQuantizer({ dim: EMBEDDING_DIM, bits: QUANT_BITS });

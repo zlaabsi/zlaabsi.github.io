@@ -413,6 +413,90 @@ body:has(.ol-atlas) {
   display: none;
 }
 
+/* Results, grouped by page like the lists of the blog: the page as a title,
+   one line of meta, then the sections that matched behind a rule. */
+.semantic-search-results {
+  margin: 1.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-group {
+  margin: 0 0 32px;
+}
+
+.search-group__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.search-group__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.search-group__title a:hover,
+.search-hit:hover .search-hit__title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.search-group__meta {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--theme-text-secondary);
+}
+
+.search-hits {
+  margin: 12px 0 0;
+  padding: 0 0 0 16px;
+  border-left: 1px solid var(--theme-border);
+  list-style: none;
+}
+
+.search-hits li + li {
+  margin-top: 14px;
+}
+
+.search-hit {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.search-hit__title {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.search-hit__text {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--theme-text-secondary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.search-hit__text b {
+  font-weight: 600;
+  color: var(--theme-text, inherit);
+}
+
+.search-hit:focus-visible,
+.search-group__title a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
 .semantic-search-empty {
   margin: 1rem 0 0;
   padding: 0;

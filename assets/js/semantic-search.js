@@ -287,6 +287,31 @@ if (root) {
     emptyNode.textContent = message;
   }
 
+  function escapeHtml(value) {
+    return String(value || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  // The passage shown under a section: cleaned of the joins between chunks,
+  // with the words of the query in bold.
+  function passageHtml(text, query) {
+    const clean = stripLatex(text)
+      // A passage cut inside a formula leaves markup stripLatex cannot pair up: drop those words.
+      .replace(/\S*[\\$]\S*/g, ' ')
+      .replace(/(\s*\.\.\.\s*)+/g, ' … ')
+      .replace(/\s+/g, ' ')
+      .replace(/\s*…\s*$/, '')
+      .trim();
+    let html = escapeHtml(clean ? `${clean}…` : '');
+    const words = tokensForQuery(query).filter((word) => word.length > 2);
+    if (words.length) {
+      const pattern = new RegExp(`\\b(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+      html = html.replace(pattern, '<b>$1</b>');
+    }
+    return html;
+  }
+
+  // Results are grouped by page, as in the lists of the blog: the page once,
+  // then the sections of it that matched, each with its passage.
   function renderResults(results, query) {
     if (!results.length) {
       renderEmpty(`No result for "${query}".`);
@@ -296,59 +321,52 @@ if (root) {
     emptyNode.hidden = true;
     resultsNode.innerHTML = '';
 
+    const groups = new Map();
     for (const result of results) {
+      const key = result.canonicalUrl || result.url;
+      if (!groups.has(key)) groups.set(key, { title: result.title, url: key, kind: result.kind, hits: [] });
+      groups.get(key).hits.push(result);
+    }
+
+    for (const group of groups.values()) {
       const item = document.createElement('li');
-      item.className = 'post-entry semantic-search-result';
+      item.className = 'search-group';
 
-      const header = document.createElement('header');
-      header.className = 'entry-header';
+      const heading = document.createElement('h2');
+      heading.className = 'search-group__title';
+      const pageLink = document.createElement('a');
+      pageLink.href = relativeUrl(group.url);
+      pageLink.textContent = stripLatex(group.title);
+      heading.appendChild(pageLink);
+      item.appendChild(heading);
 
-      if (result.sectionTitle) {
-        const context = document.createElement('div');
-        context.className = 'semantic-search-result__context';
-        context.textContent = stripLatex(result.title);
-        header.appendChild(context);
+      const meta = document.createElement('p');
+      meta.className = 'search-group__meta';
+      const kind = group.kind ? `${group.kind.charAt(0).toUpperCase()}${group.kind.slice(1)}` : 'Page';
+      meta.textContent = `${kind} · ${group.hits.length} ${group.hits.length === 1 ? 'passage' : 'passages'}`;
+      item.appendChild(meta);
+
+      const hits = document.createElement('ul');
+      hits.className = 'search-hits';
+      for (const hit of group.hits) {
+        const row = document.createElement('li');
+        const link = document.createElement('a');
+        link.className = 'search-hit';
+        link.href = relativeUrl(hit.url || hit.canonicalUrl);
+        if (hit.sectionTitle) {
+          const title = document.createElement('span');
+          title.className = 'search-hit__title';
+          title.textContent = stripLatex(hit.sectionTitle);
+          link.appendChild(title);
+        }
+        const text = document.createElement('span');
+        text.className = 'search-hit__text';
+        text.innerHTML = passageHtml(hit.snippet || hit.summary || '', query);
+        link.appendChild(text);
+        row.appendChild(link);
+        hits.appendChild(row);
       }
-
-      const title = document.createElement('span');
-      title.className = 'semantic-search-result__title';
-      title.textContent = stripLatex(result.sectionTitle || result.title);
-      header.appendChild(title);
-
-      const badgeWrap = document.createElement('span');
-      badgeWrap.className = 'semantic-search-result__badges';
-
-      const kindBadge = document.createElement('span');
-      kindBadge.className = 'semantic-search-result__badge semantic-search-result__badge--kind';
-      kindBadge.textContent = result.kind;
-      badgeWrap.appendChild(kindBadge);
-
-      for (const reason of result.reasons) {
-        const badge = document.createElement('span');
-        badge.className = 'semantic-search-result__badge';
-        badge.textContent = reason;
-        badgeWrap.appendChild(badge);
-      }
-
-      header.appendChild(badgeWrap);
-      item.appendChild(header);
-
-      const content = document.createElement('div');
-      content.className = 'entry-content';
-      content.textContent = stripLatex(result.snippet || result.summary || result.title);
-      item.appendChild(content);
-
-      const footer = document.createElement('footer');
-      footer.className = 'entry-footer';
-      footer.textContent = relativeUrl(result.url || result.canonicalUrl);
-      item.appendChild(footer);
-
-      const link = document.createElement('a');
-      link.className = 'entry-link';
-      link.href = relativeUrl(result.url);
-      link.setAttribute('aria-label', result.sectionTitle || result.title);
-      item.appendChild(link);
-
+      item.appendChild(hits);
       resultsNode.appendChild(item);
     }
   }
